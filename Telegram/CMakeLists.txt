@@ -2667,6 +2667,10 @@ if (MSVC)
         /DELAYLOAD:propsys.dll
     )
     if (QT_VERSION GREATER 6)
+        if (NOT DESKTOP_APP_USE_PACKAGED)
+            target_link_libraries(Telegram PRIVATE dnsapi)
+            target_link_options(Telegram PRIVATE /DELAYLOAD:dnsapi.dll)
+        endif()
         if (NOT build_winarm)
             target_link_options(Telegram PRIVATE
                 /DELAYLOAD:API-MS-Win-EventLog-Legacy-l1-1-0.dll
