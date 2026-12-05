@@ -1,0 +1,44 @@
+name: Publish the existing Kontur Windows build
+
+on:
+  push:
+    branches: [kontur-release-recovery-47565903029]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download the completed Windows build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47565903029
+          name: AyuGram-Kontur-Windows-x64
+          path: client
+      - name: Publish the verified binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_path="repos/$GITHUB_REPOSITORY/releases/470690723"
+          release="$(gh api "$release_path")"
+          jq -e '.draft and .tag_name == "kontur-windows-47565903029" and (.assets | length == 0)' <<< "$release" >/dev/null
+          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/kontur-windows-47565903029" --jq .object.sha)"
+          test "$tag_commit" = 1dd36b57ef4bd5d540021ca21b17905ce27dd9c9
+          expected="$(jq -er '.body | capture("AyuGram.exe SHA256 (?<hash>[a-f0-9]{64})").hash' <<< "$release")"
+          printf '%s  %s\n' "$expected" client/AyuGram.exe | sha256sum --check
+          archive=AyuGram-Kontur-Windows-x64.zip
+          zip -q -j "$archive" client/AyuGram.exe
+          result="$(curl --fail-with-body --silent --show-error --max-time 120 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Content-Type: application/zip' \
+            --data-binary "@$archive" \
+            "https://uploads.github.com/$release_path/assets?name=$archive")"
+          expected_archive="sha256:$(sha256sum "$archive" | cut -d ' ' -f 1)"
+          jq -e --arg digest "$expected_archive" '.state == "uploaded" and .digest == $digest' <<< "$result" >/dev/null
+          gh api --method PATCH "$release_path" -F draft=false -F prerelease=true -f make_latest=false --jq .html_url
