@@ -4002,7 +4002,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						}
 					}
 					for (const auto &id : matches) {
-						if (const auto item = session().data().message(id)) {
+						if (const auto item = session->data().message(id)) {
 							auto count = int(_selected.size());
 							if (item->mainView() && goodForSelection(&_selected, item, count)) {
 								addToSelection(&_selected, item);
