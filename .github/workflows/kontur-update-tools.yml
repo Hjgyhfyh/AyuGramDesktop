@@ -1,0 +1,66 @@
+name: Test and publish the Kontur updater
+
+on:
+  push:
+    branches: [kontur-windows-build]
+    paths:
+      - Telegram/build/kontur-update/**
+      - .github/workflows/kontur-update-tools.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kontur-update-tools
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Compile and test the Windows updater
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $source = 'Telegram/build/kontur-update/Updater.cs'
+          $references = @('/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
+          & $csc /nologo /optimize+ /platform:x64 /target:winexe /codepage:65001 /out:KonturUpdate.exe @references $source
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $csc /nologo /target:exe /main:Kontur.WindowsUpdate.UpdaterTests /codepage:65001 /out:UpdaterTests.exe @references $source Telegram/build/kontur-update/UpdaterTests.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\UpdaterTests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Kontur-Windows-Updater
+          path: KonturUpdate.exe
+          if-no-files-found: error
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Kontur-Windows-Updater
+          path: updater
+
+      - name: Publish the existing Windows build and updater
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47527861045 --repo "$GITHUB_REPOSITORY" --name AyuGram-Kontur-Windows-x64 --dir client
+          bash Telegram/build/kontur-update/publish.sh client/AyuGram.exe 47527861045 "$GITHUB_SHA" updater/KonturUpdate.exe

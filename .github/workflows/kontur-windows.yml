@@ -3,6 +3,11 @@ name: Build Kontur for Windows
 on:
   push:
     branches: [kontur-windows-build]
+    paths-ignore:
+      - Telegram/build/kontur-update/**
+      - .github/workflows/kontur-update-tools.yml
+      - .github/workflows/kontur-windows.yml
+      - docs/kontur-windows-updates.md
   workflow_dispatch:
 
 permissions:
@@ -138,3 +143,23 @@ jobs:
           name: AyuGram-Kontur-Windows-x64
           path: tdesktop/windows-artifact/AyuGram.exe
           if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: AyuGram-Kontur-Windows-x64
+          path: client
+
+      - name: Publish the update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash Telegram/build/kontur-update/publish.sh client/AyuGram.exe "$GITHUB_RUN_ID" "$GITHUB_SHA"
