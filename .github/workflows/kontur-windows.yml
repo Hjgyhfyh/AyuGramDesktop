@@ -1,0 +1,66 @@
+name: Build Kontur for Windows
+
+on:
+  push:
+    branches: [kontur-windows-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kontur-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 330
+    steps:
+      - name: Check out AyuGram
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: tdesktop
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Read AyuGram build configuration
+        shell: pwsh
+        working-directory: tdesktop
+        run: |
+          $documentation = Get-Content docs/api_credentials.md -Raw
+          $appId = [regex]::Match($documentation, 'API_ID\s+\x60(\d+)\x60').Groups[1].Value
+          $appHash = [regex]::Match($documentation, 'API_HASH\s+\x60([\da-f]{32})\x60').Groups[1].Value
+          if (!$appId -or !$appHash) { throw 'AyuGram build credentials are missing from the repository documentation.' }
+          "AYUGRAM_BUILD_ID=$appId" >> $env:GITHUB_ENV
+          "AYUGRAM_BUILD_HASH=$appHash" >> $env:GITHUB_ENV
+
+      - name: Prepare dependencies and build AyuGram
+        shell: cmd
+        working-directory: tdesktop
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44
+          if errorlevel 1 exit /b 1
+          set PYTHONUNBUFFERED=1
+          python Telegram\build\prepare\prepare.py qt6 silent skip-release
+          if errorlevel 1 exit /b 1
+          python Telegram\configure.py x64 qt6 -D TDESKTOP_API_ID=%AYUGRAM_BUILD_ID% -D TDESKTOP_API_HASH=%AYUGRAM_BUILD_HASH% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON
+          if errorlevel 1 exit /b 1
+          cmake --build out --config Debug --target Telegram
+          if errorlevel 1 exit /b 1
+
+      - name: Collect portable executable
+        shell: pwsh
+        working-directory: tdesktop
+        run: |
+          $exe = Get-ChildItem out/Debug -File | Where-Object Name -in @('AyuGram.exe', 'Telegram.exe') | Select-Object -First 1
+          if (!$exe) { throw 'The Windows executable was not produced.' }
+          New-Item -ItemType Directory -Path windows-artifact
+          Copy-Item $exe.FullName windows-artifact/AyuGram.exe
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: AyuGram-Kontur-Windows-x64
+          path: tdesktop/windows-artifact/AyuGram.exe
+          if-no-files-found: error
