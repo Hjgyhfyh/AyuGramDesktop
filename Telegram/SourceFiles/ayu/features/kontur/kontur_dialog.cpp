@@ -258,10 +258,16 @@ void ParryBox::connectPage(const QString &message) {
 		? u"В «Контуре» открой «Парирование → Подключение устройства» и выпусти токен."_s
 		: message);
 	const auto server = field(_settings.server, u"HTTPS-адрес «Контура»"_s);
-	const auto token = _page->add(object_ptr<Ui::PasswordInput>(
-		_page,
-		st::defaultInputField,
-		rpl::single(u"Токен устройства"_s)), st::boxRowPadding);
+	const auto &fieldStyle = st::defaultInputField;
+	const auto tokenRow = _page->add(object_ptr<Ui::RpWidget>(_page), st::boxRowPadding);
+	tokenRow->resize(tokenRow->width(), fieldStyle.heightMin);
+	const auto token = Ui::CreateChild<Ui::PasswordInput>(
+		tokenRow,
+		fieldStyle,
+		rpl::single(u"Токен устройства"_s));
+	tokenRow->sizeValue() | rpl::on_next([=](QSize size) {
+		token->resize(size.width(), token->height());
+	}, tokenRow->lifetime());
 	_box->addLeftButton(rpl::single(u"Открыть Контур"_s), [=, this] {
 		const auto base = ServerRoot(server->getLastText());
 		if (base.isEmpty()) {
