@@ -47,7 +47,6 @@ void ShowForMessages(
 		QWidget *parent,
 		Window::SessionController &controller,
 		const MessageIdsList &ids,
-		QString position,
 		std::function<void(const MessageIdsList &)> highlight,
 		std::function<bool(const QString &)> insert) {
 	auto &session = controller.session();
@@ -81,7 +80,7 @@ void ShowForMessages(
 		return;
 	}
 	const auto storage = &session.local();
-	ShowDialog(show, LoadSettings(*storage), std::move(texts), std::move(position), {
+	ShowDialog(show, LoadSettings(*storage), std::move(texts), {
 		.save = [=](const Settings &settings) { if (guard) SaveSettings(*storage, settings); },
 		.highlight = [guard, eligible = std::move(eligible), highlight = std::move(highlight)](const QList<int> &indices) {
 			if (!guard) return;
