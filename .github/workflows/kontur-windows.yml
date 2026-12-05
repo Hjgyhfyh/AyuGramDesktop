@@ -125,6 +125,8 @@ jobs:
             echo The configured build is missing the Windows DNS import library.
             exit /b 1
           )
+          cmake --build out --config Debug --target Telegram/CMakeFiles/Telegram.dir/Debug/SourceFiles/ayu/features/kontur/kontur_dialog.cpp.obj Telegram/CMakeFiles/Telegram.dir/Debug/SourceFiles/ayu/features/kontur/kontur_history.cpp.obj
+          if errorlevel 1 exit /b 1
           cmake --build out --config Debug --target Telegram
           if errorlevel 1 exit /b 1
 
