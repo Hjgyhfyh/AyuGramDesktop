@@ -5,6 +5,7 @@ on:
     branches: [kontur-windows-build]
     paths-ignore:
       - Telegram/build/kontur-update/**
+      - Telegram/build/ci/**
       - .github/workflows/kontur-update-tools.yml
       - .github/workflows/kontur-windows.yml
       - docs/kontur-windows-updates.md
@@ -15,11 +16,13 @@ permissions:
 
 concurrency:
   group: kontur-windows
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: windows-2025
+    permissions:
+      contents: write
     timeout-minutes: 330
     steps:
       - name: Check out AyuGram
@@ -112,6 +115,17 @@ jobs:
             ThirdParty
           key: ${{ steps.libraries.outputs.cache-primary-key }}
 
+      - name: Restore the incremental build
+        if: steps.libraries.outputs.cache-hit == 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        working-directory: tdesktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KONTUR_DEPENDENCY_KEY: ${{ steps.libraries.outputs.cache-primary-key }}
+        run: python Telegram/build/ci/kontur_windows_cache.py restore "$env:KONTUR_DEPENDENCY_KEY"
+
       - name: Compile the parry modules
         shell: cmd
         working-directory: tdesktop
@@ -157,6 +171,16 @@ jobs:
           name: AyuGram-Kontur-Windows-x64
           path: tdesktop/windows-artifact/AyuGram.exe
           if-no-files-found: error
+
+      - name: Save the incremental build
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        working-directory: tdesktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KONTUR_DEPENDENCY_KEY: ${{ steps.libraries.outputs.cache-primary-key }}
+        run: python Telegram/build/ci/kontur_windows_cache.py save "$env:KONTUR_DEPENDENCY_KEY"
 
   release:
     needs: build
