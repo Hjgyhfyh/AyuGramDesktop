@@ -10421,7 +10421,7 @@ void HistoryWidget::showKonturParry(
 	}
 	const auto history = _history;
 	const auto original = _field->getTextWithTags();
-	Ayu::Kontur::ShowForMessages(this, session(), ids, original.text,
+	Ayu::Kontur::ShowForMessages(this, *controller(), ids, original.text,
 		std::move(highlight), [=] (const QString &draft) {
 			if (_history != history || !canOpenKonturParry()
 				|| _field->getTextWithTags() != original) {

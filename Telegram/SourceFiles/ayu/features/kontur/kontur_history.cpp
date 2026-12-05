@@ -1,15 +1,20 @@
 #include "ayu/features/kontur/kontur_history.h"
 
 #include "ayu/features/kontur/kontur_dialog.h"
+#include "chat_helpers/compose/compose_show.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "storage/storage_account.h"
+#include "window/window_session_controller.h"
 
 #include <QtCore/QJsonDocument>
-#include <QtWidgets/QMessageBox>
+#include <QtCore/QPointer>
+#include <QtWidgets/QWidget>
+
+#include <algorithm>
 
 namespace Ayu::Kontur {
 namespace {
@@ -40,11 +45,14 @@ void SaveSettings(Storage::Account &storage, const Settings &settings) {
 
 void ShowForMessages(
 		QWidget *parent,
-		Main::Session &session,
+		Window::SessionController &controller,
 		const MessageIdsList &ids,
 		QString position,
 		std::function<void(const MessageIdsList &)> highlight,
 		std::function<bool(const QString &)> insert) {
+	auto &session = controller.session();
+	const auto show = controller.uiShow();
+	const auto guard = QPointer<QWidget>(parent);
 	auto eligible = MessageIdsList();
 	auto texts = QStringList();
 	auto bytes = qsizetype(0);
@@ -64,17 +72,19 @@ void ShowForMessages(
 			texts.push_back(std::move(text));
 		}
 	}
-	if (texts.isEmpty() || texts.size() > 16 || bytes > 12000) {
-		QMessageBox::information(
-			parent,
-			u"Парирование"_q,
-			u"Выбери от 1 до 16 доступных сообщений общим размером до 12 КБ."_q);
+	if (texts.isEmpty() || texts.size() > 100 || bytes > 48000) {
+		show->showToast(u"Выбери от 1 до 100 доступных сообщений общим размером до 48 КБ."_q);
+		return;
+	}
+	if (std::any_of(texts.cbegin(), texts.cend(), [](const QString &text) { return text.toUtf8().size() > 12000; })) {
+		show->showToast(u"Одно сообщение занимает больше 12 КБ."_q);
 		return;
 	}
 	const auto storage = &session.local();
-	ShowDialog(parent, LoadSettings(*storage), std::move(texts), std::move(position), {
-		.save = [=](const Settings &settings) { SaveSettings(*storage, settings); },
-		.highlight = [eligible = std::move(eligible), highlight = std::move(highlight)](const QList<int> &indices) {
+	ShowDialog(show, LoadSettings(*storage), std::move(texts), std::move(position), {
+		.save = [=](const Settings &settings) { if (guard) SaveSettings(*storage, settings); },
+		.highlight = [guard, eligible = std::move(eligible), highlight = std::move(highlight)](const QList<int> &indices) {
+			if (!guard) return;
 			auto selected = MessageIdsList();
 			for (const auto index : indices) {
 				if (index >= 0 && size_t(index) < eligible.size()) {
@@ -83,7 +93,9 @@ void ShowForMessages(
 			}
 			highlight(selected);
 		},
-		.insert = std::move(insert),
+		.insert = [guard, insert = std::move(insert)](const QString &draft) {
+			return guard && insert(draft);
+		},
 	});
 }
 
