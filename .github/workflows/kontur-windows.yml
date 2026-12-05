@@ -41,9 +41,23 @@ jobs:
         shell: pwsh
         working-directory: tdesktop
         run: |
-          $finder = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $installation = & $finder -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -property installationPath
+          $installerDirectory = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          $finder = Join-Path $installerDirectory 'vswhere.exe'
+          $compiler = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64'
+          $atl = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
+          $mfc = 'Microsoft.VisualStudio.Component.VC.14.44.17.14.MFC'
+          $installation = & $finder -latest -products '*' -requires $compiler -property installationPath
           if (!$installation) { throw 'Visual Studio with the MSVC 14.44 toolset is unavailable.' }
+          $configured = & $finder -latest -products '*' -requires $compiler $atl $mfc -property installationPath
+          if ($configured -ne $installation) {
+            $arguments = "modify --installPath `"$installation`" --add $atl --add $mfc --quiet --norestart --nocache"
+            $process = Start-Process -FilePath (Join-Path $installerDirectory 'setup.exe') -ArgumentList $arguments -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) {
+              throw "Visual Studio Installer exited with code $($process.ExitCode)."
+            }
+            $configured = & $finder -latest -products '*' -requires $compiler $atl $mfc -property installationPath
+            if ($configured -ne $installation) { throw 'Visual Studio did not install the MSVC 14.44 ATL and MFC components.' }
+          }
           $vcvars = Join-Path $installation 'VC\Auxiliary\Build\vcvars64.bat'
           if (!(Test-Path $vcvars -PathType Leaf)) { throw "Visual Studio initialization script not found at $vcvars" }
           "AYUGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
@@ -53,6 +67,16 @@ jobs:
           if (!$appId -or !$appHash) { throw 'AyuGram build credentials are missing from the repository documentation.' }
           "AYUGRAM_BUILD_ID=$appId" >> $env:GITHUB_ENV
           "AYUGRAM_BUILD_HASH=$appHash" >> $env:GITHUB_ENV
+
+      - name: Verify the ATL headers for Breakpad
+        shell: cmd
+        run: |
+          call "%AYUGRAM_VCVARS%" -vcvars_ver=14.44
+          if errorlevel 1 exit /b 1
+          >"%RUNNER_TEMP%\check-atl.cpp" echo #include ^<atlbase.h^>
+          >>"%RUNNER_TEMP%\check-atl.cpp" echo #include ^<atlcomcli.h^>
+          cl /nologo /Zs "%RUNNER_TEMP%\check-atl.cpp"
+          if errorlevel 1 exit /b 1
 
       - name: Prepare Windows build dependencies
         shell: cmd
