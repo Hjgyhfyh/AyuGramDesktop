@@ -41,14 +41,21 @@ jobs:
           "AYUGRAM_BUILD_ID=$appId" >> $env:GITHUB_ENV
           "AYUGRAM_BUILD_HASH=$appHash" >> $env:GITHUB_ENV
 
-      - name: Prepare dependencies and build AyuGram
+      - name: Prepare Windows build dependencies
         shell: cmd
         working-directory: tdesktop
         run: |
           call "%AYUGRAM_VCVARS%" -vcvars_ver=14.44
           if errorlevel 1 exit /b 1
           set PYTHONUNBUFFERED=1
-          python Telegram\build\prepare\prepare.py qt6 silent skip-release
+          python Telegram\build\prepare\prepare.py qt6 silent
+          if errorlevel 1 exit /b 1
+
+      - name: Build AyuGram
+        shell: cmd
+        working-directory: tdesktop
+        run: |
+          call "%AYUGRAM_VCVARS%" -vcvars_ver=14.44
           if errorlevel 1 exit /b 1
           python Telegram\configure.py x64 qt6 -D TDESKTOP_API_ID=%AYUGRAM_BUILD_ID% -D TDESKTOP_API_HASH=%AYUGRAM_BUILD_HASH% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON
           if errorlevel 1 exit /b 1

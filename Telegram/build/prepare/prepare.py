@@ -480,9 +480,9 @@ win:
         make ^
         diffutils ^
         mingw-w64-x86_64-gperf ^
-        mingw-w64-x86_64-nasm ^
         mingw-w64-x86_64-perl ^
         mingw-w64-x86_64-pkgconf
+    pacman -U --noconfirm https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-nasm-3.01-1-any.pkg.tar.zst
 """, 'ThirdParty')
 
 stage('python', """
