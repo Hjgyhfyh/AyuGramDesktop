@@ -28,6 +28,12 @@ jobs:
         shell: pwsh
         working-directory: tdesktop
         run: |
+          $finder = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $installation = & $finder -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 -property installationPath
+          if (!$installation) { throw 'Visual Studio with the MSVC 14.44 toolset is unavailable.' }
+          $vcvars = Join-Path $installation 'VC\Auxiliary\Build\vcvars64.bat'
+          if (!(Test-Path $vcvars -PathType Leaf)) { throw "Visual Studio initialization script not found at $vcvars" }
+          "AYUGRAM_VCVARS=$vcvars" >> $env:GITHUB_ENV
           $documentation = Get-Content docs/api_credentials.md -Raw
           $appId = [regex]::Match($documentation, 'API_ID\s+\x60(\d+)\x60').Groups[1].Value
           $appHash = [regex]::Match($documentation, 'API_HASH\s+\x60([\da-f]{32})\x60').Groups[1].Value
@@ -39,7 +45,7 @@ jobs:
         shell: cmd
         working-directory: tdesktop
         run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.44
+          call "%AYUGRAM_VCVARS%" -vcvars_ver=14.44
           if errorlevel 1 exit /b 1
           set PYTHONUNBUFFERED=1
           python Telegram\build\prepare\prepare.py qt6 silent skip-release
