@@ -721,7 +721,7 @@ ChatWidget::ChatWidget(
 		}
 		const auto original = field->getTextWithTags();
 		const auto selected = _inner->getSelectedIds();
-		Ayu::Kontur::ShowForMessages(this, *controller(), ids, original.text,
+		Ayu::Kontur::ShowForMessages(this, *controller, ids, original.text,
 			[=](const MessageIdsList &matches) {
 				if (!_inner || matches.empty() || _inner->getSelectedIds() != selected) {
 					return;
