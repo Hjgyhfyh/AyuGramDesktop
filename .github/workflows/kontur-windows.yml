@@ -115,6 +115,11 @@ jobs:
           if errorlevel 1 exit /b 1
           python Telegram\configure.py qt6 "-GNinja Multi-Config" -D TDESKTOP_API_ID=%AYUGRAM_BUILD_ID% -D TDESKTOP_API_HASH=%AYUGRAM_BUILD_HASH% -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON
           if errorlevel 1 exit /b 1
+          findstr /I /L /C:"dnsapi.lib" out\CMakeFiles\impl-Debug.ninja >nul
+          if errorlevel 1 (
+            echo The configured build is missing the Windows DNS import library.
+            exit /b 1
+          )
           cmake --build out --config Debug --target Telegram
           if errorlevel 1 exit /b 1
 
