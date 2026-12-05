@@ -6,15 +6,15 @@
 
 class QWidget;
 
-namespace Main {
-class Session;
-} // namespace Main
+namespace Window {
+class SessionController;
+} // namespace Window
 
 namespace Ayu::Kontur {
 
 void ShowForMessages(
 	QWidget *parent,
-	Main::Session &session,
+	Window::SessionController &controller,
 	const MessageIdsList &ids,
 	QString position,
 	std::function<void(const MessageIdsList &)> highlight,

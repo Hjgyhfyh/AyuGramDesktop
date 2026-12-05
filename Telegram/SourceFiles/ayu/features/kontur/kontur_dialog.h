@@ -5,7 +5,11 @@
 #include <QtCore/QList>
 #include <QtCore/QStringList>
 
-class QWidget;
+#include <memory>
+
+namespace Ui {
+class Show;
+} // namespace Ui
 
 namespace Ayu::Kontur {
 
@@ -16,7 +20,7 @@ struct Actions {
 };
 
 void ShowDialog(
-	QWidget *parent,
+	std::shared_ptr<Ui::Show> show,
 	Settings settings,
 	QStringList messages,
 	QString position,
