@@ -101,6 +101,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_message_reactions.h"
 #include "data/data_peer_values.h"
 #include "styles/style_chat.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_window.h" // columnMaximalWidthLeft
 
 #include <QtWidgets/QApplication>
@@ -4183,6 +4184,21 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 				_overState));
 
 	_menu = FillContextMenu(this, request);
+	if (_konturParryCallback) {
+		auto ids = MessageIdsList();
+		if (request.overSelection && !request.selectedItems.empty()
+			&& !hasCopyRestrictionForSelected()) {
+			ids = getSelectedIds();
+		} else if (!hasSelection && overItem && overItem->isRegular()
+			&& !overItem->isEphemeral() && !hasCopyRestriction(overItem)) {
+			ids.push_back(overItem->fullId());
+		}
+		if (!ids.empty()) {
+			_menu->addAction(tr::lng_ayu_kontur_parry(tr::now), crl::guard(this, [=] {
+				_konturParryCallback(ids);
+			}), &st::menuIconEdit);
+		}
+	}
 	if (_menu->empty()) {
 		_menu = nullptr;
 		return;
@@ -5952,6 +5968,10 @@ rpl::producer<FullMsgId> ListWidget::showMessageRequested() const {
 
 void ListWidget::setInsertTextCallback(Fn<void(QString)> callback) {
 	_insertTextCallback = std::move(callback);
+}
+
+void ListWidget::setKonturParryCallback(Fn<void(MessageIdsList)> callback) {
+	_konturParryCallback = std::move(callback);
 }
 
 void ListWidget::insertTextAtCursor(const QString &text) {

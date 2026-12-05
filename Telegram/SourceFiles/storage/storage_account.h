@@ -395,6 +395,12 @@ private:
 
 };
 
+template <>
+std::optional<QByteArray> Account::readPrefImpl<QByteArray>(std::string_view key);
+
+template <>
+void Account::writePrefImpl<QByteArray>(std::string_view key, QByteArray value);
+
 [[nodiscard]] Webview::StorageId TonSiteStorageId();
 
 } // namespace Storage

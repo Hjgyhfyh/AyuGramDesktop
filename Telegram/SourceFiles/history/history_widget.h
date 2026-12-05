@@ -174,6 +174,10 @@ public:
 
 	bool isItemCompletelyHidden(HistoryItem *item) const;
 	void updateTopBarSelection();
+	[[nodiscard]] bool canOpenKonturParry() const;
+	void showKonturParry(
+		const MessageIdsList &ids,
+		std::function<void(const MessageIdsList &)> highlight);
 	void updateTopBarChooseForReport();
 	bool handleDrawToReplyRequest(Data::DrawToReplyRequest request);
 

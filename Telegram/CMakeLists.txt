@@ -229,6 +229,12 @@ set(ayugram_files
         ayu/features/forward/ayu_forward_rich.h
         ayu/features/forward/ayu_sync.cpp
         ayu/features/forward/ayu_sync.h
+        ayu/features/kontur/kontur_api.cpp
+        ayu/features/kontur/kontur_api.h
+        ayu/features/kontur/kontur_dialog.cpp
+        ayu/features/kontur/kontur_dialog.h
+        ayu/features/kontur/kontur_history.cpp
+        ayu/features/kontur/kontur_history.h
         ayu/features/translator/ayu_translator.cpp
         ayu/features/translator/ayu_translator.h
         ayu/features/translator/ayu_translate_provider.cpp

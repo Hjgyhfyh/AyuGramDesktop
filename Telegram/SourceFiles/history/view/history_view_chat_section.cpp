@@ -135,6 +135,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/features/kontur/kontur_history.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "base/unixtime.h"
 
@@ -711,6 +712,36 @@ ChatWidget::ChatWidget(
 		if (const auto field = _composeControls->fieldForMention()) {
 			Menu::InsertTextAtCursor(field, text);
 		}
+	});
+	_inner->setKonturParryCallback([=](MessageIdsList ids) {
+		const auto field = _composeControls->fieldForMention();
+		if (!field || !field->isVisible() || _composeControls->isEditingMessage()
+			|| mode() == Mode::Sublist || isHidden()) {
+			return;
+		}
+		const auto original = field->getTextWithTags();
+		const auto selected = _inner->getSelectedIds();
+		Ayu::Kontur::ShowForMessages(this, session(), ids, original.text,
+			[=](const MessageIdsList &matches) {
+				if (!_inner || matches.empty() || _inner->getSelectedIds() != selected) {
+					return;
+				}
+				_inner->cancelSelection();
+				for (const auto &id : matches) {
+					if (const auto item = session().data().message(id)) {
+						_inner->selectItem(item);
+					}
+				}
+			}, [=](const QString &draft) {
+				const auto current = _composeControls->fieldForMention();
+				if (isHidden() || !current || current != field || !current->isVisible()
+					|| _composeControls->isEditingMessage() || current->getTextWithTags() != original) {
+					return false;
+				}
+				clearSelected();
+				_composeControls->setText({ .text = draft });
+				return true;
+			});
 	});
 
 	_composeControls->sendActionUpdates(

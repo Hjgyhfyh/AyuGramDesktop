@@ -220,6 +220,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 // AyuGram includes
 #include "ayu/ayu_settings.h"
 #include "ayu/features/filters/filters_cache_controller.h"
+#include "ayu/features/kontur/kontur_history.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "ayu/features/forward/ayu_forward.h"
@@ -10405,6 +10406,31 @@ void HistoryWidget::checkCharsLimitation() {
 	} else {
 		_charsLimitation = nullptr;
 	}
+}
+
+bool HistoryWidget::canOpenKonturParry() const {
+	return _history && _field && _field->isVisible() && _canSendTexts
+		&& !_editMsgId && !_inlineBot;
+}
+
+void HistoryWidget::showKonturParry(
+		const MessageIdsList &ids,
+		std::function<void(const MessageIdsList &)> highlight) {
+	if (!canOpenKonturParry()) {
+		return;
+	}
+	const auto history = _history;
+	const auto original = _field->getTextWithTags();
+	Ayu::Kontur::ShowForMessages(this, session(), ids, original.text,
+		std::move(highlight), [=] (const QString &draft) {
+			if (_history != history || !canOpenKonturParry()
+				|| _field->getTextWithTags() != original) {
+				return false;
+			}
+			clearSelected();
+			setFieldText({ .text = draft }, TextUpdateEvent::SaveDraft, FieldHistoryAction::NewEntry);
+			return true;
+		});
 }
 
 void HistoryWidget::setFieldText(

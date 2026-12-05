@@ -3979,6 +3979,43 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		}
 	}
 
+	if (_widget->canOpenKonturParry()) {
+		auto ids = MessageIdsList();
+		const auto item = _dragStateItem;
+		if (isUponSelected > 1 && !hasCopyRestrictionForSelected()) {
+			ids = getSelectedItems();
+		} else if (isUponSelected == 0 && item && item->isRegular()
+			&& !item->isEphemeral() && !hasCopyRestriction(item)) {
+			ids.push_back(item->fullId());
+		}
+		if (!ids.empty()) {
+			_menu->addAction(tr::lng_ayu_kontur_parry(tr::now), crl::guard(this, [=] {
+				const auto previous = getSelectedItems();
+				_widget->showKonturParry(ids, crl::guard(this, [=](const MessageIdsList &matches) {
+					if (matches.empty() || hasSelectRestriction() || getSelectedItems() != previous) {
+						return;
+					}
+					const auto selected = _selected;
+					for (const auto &item : selected) {
+						if (ranges::find(matches, item->fullId()) == matches.end()) {
+							removeFromSelection(&_selected, item);
+						}
+					}
+					for (const auto &id : matches) {
+						if (const auto item = session().data().message(id)) {
+							auto count = int(_selected.size());
+							if (item->mainView() && goodForSelection(&_selected, item, count)) {
+								addToSelection(&_selected, item);
+							}
+						}
+					}
+					_widget->updateTopBarSelection();
+					update();
+				}));
+			}), &st::menuIconEdit);
+		}
+	}
+
 	if (_menu->empty()) {
 		_menu = nullptr;
 		return;

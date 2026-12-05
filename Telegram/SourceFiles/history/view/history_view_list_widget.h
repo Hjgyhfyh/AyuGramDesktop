@@ -466,6 +466,7 @@ public:
 	[[nodiscard]] rpl::producer<FullMsgId> readMessageRequested() const;
 	[[nodiscard]] rpl::producer<FullMsgId> showMessageRequested() const;
 	void setInsertTextCallback(Fn<void(QString)> callback);
+	void setKonturParryCallback(Fn<void(MessageIdsList)> callback);
 	void insertTextAtCursor(const QString &text);
 	void replyNextMessage(FullMsgId fullId, bool next = true);
 
@@ -1096,6 +1097,7 @@ private:
 	rpl::event_stream<FullMsgId> _requestedToReadMessage;
 	rpl::event_stream<FullMsgId> _requestedToShowMessage;
 	Fn<void(QString)> _insertTextCallback;
+	Fn<void(MessageIdsList)> _konturParryCallback;
 	rpl::event_stream<not_null<QKeyEvent*>> _scrollKeyEvents;
 
 	[[nodiscard]] ElementOverlayHost &ensureOverlayHost();
