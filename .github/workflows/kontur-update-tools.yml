@@ -27,11 +27,12 @@ jobs:
         shell: pwsh
         run: |
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          $source = 'Telegram/build/kontur-update/Updater.cs'
+          $source = (Resolve-Path 'Telegram\build\kontur-update\Updater.cs').Path
+          $tests = (Resolve-Path 'Telegram\build\kontur-update\UpdaterTests.cs').Path
           $references = @('/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
           & $csc /nologo /optimize+ /platform:x64 /target:winexe /codepage:65001 /out:KonturUpdate.exe @references $source
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $csc /nologo /target:exe /main:Kontur.WindowsUpdate.UpdaterTests /codepage:65001 /out:UpdaterTests.exe @references $source Telegram/build/kontur-update/UpdaterTests.cs
+          & $csc /nologo /target:exe /main:Kontur.WindowsUpdate.UpdaterTests /codepage:65001 /out:UpdaterTests.exe @references $source $tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .\UpdaterTests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
