@@ -23,7 +23,6 @@ void ShowDialog(
 	std::shared_ptr<Ui::Show> show,
 	Settings settings,
 	QStringList messages,
-	QString position,
 	Actions actions);
 
 } // namespace Ayu::Kontur

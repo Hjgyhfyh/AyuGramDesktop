@@ -16,7 +16,6 @@ void ShowForMessages(
 	QWidget *parent,
 	Window::SessionController &controller,
 	const MessageIdsList &ids,
-	QString position,
 	std::function<void(const MessageIdsList &)> highlight,
 	std::function<bool(const QString &)> insert);
 

@@ -45,15 +45,6 @@ QString ReportedCost(const QJsonObject &data, const QString &field) {
 	return {};
 }
 
-QString Category(const QString &value) {
-	if (value == u"fact") {
-		return u"Утверждение можно проверить"_s;
-	} else if (value == u"logic") {
-		return u"Есть что оспорить в логике"_s;
-	}
-	return u"Можно запросить подтверждение"_s;
-}
-
 QString Preview(const QString &text) {
 	const auto line = text.simplified();
 	return line.size() > 160 ? (line.left(157) + u"…"_s) : line;
@@ -84,7 +75,6 @@ public:
 		std::shared_ptr<Ui::Show> show,
 		Settings settings,
 		QStringList messages,
-		QString position,
 		Actions actions);
 
 private:
@@ -103,6 +93,10 @@ private:
 	void reviewStart(double budget);
 	void reviewResult(const QJsonObject &result);
 	void draftPage();
+	void rememberDraft();
+	void chooseReplies();
+	void draftOptions();
+	void syncReplies();
 	void chooseModels();
 	void chooseEditor(Ui::RoundButton *anchor);
 	void syncModels();
@@ -119,18 +113,20 @@ private:
 	Settings _settings;
 	QStringList _messages;
 	QString _position;
+	QString _notes;
+	QList<int> _replyIndices;
 	Actions _actions;
 	QJsonArray _models;
 	QStringList _selectedModels;
 	QString _editorModel;
-	QJsonObject _review;
 	double _reviewReserve = 0.;
 	double _reviewBudget = kReviewBudget;
 	double _draftBudget = 0.005;
 	double _maxBudget = 0.50;
 	int _serverMaxMessages = 16;
 	int _serverReviewBytes = 12000;
-	int _inputBytes = 8000;
+	int _positionBytes = 800;
+	int _notesBytes = 4800;
 	bool _deep = false;
 	QUuid _reviewId;
 	QUuid _draftId;
@@ -142,9 +138,8 @@ private:
 	Ui::RoundButton *_modelsButton = nullptr;
 	Ui::SlideWrap<Ui::RoundButton> *_editorRow = nullptr;
 	Ui::InputField *_positionField = nullptr;
-	Ui::InputField *_budgetField = nullptr;
-	Ui::SlideWrap<Ui::Checkbox> *_passesRow = nullptr;
-	std::vector<std::pair<int, Ui::Checkbox*>> _objections;
+	Ui::InputField *_notesField = nullptr;
+	Ui::RoundButton *_repliesButton = nullptr;
 	base::unique_qptr<Ui::PopupMenu> _editorMenu;
 
 };
@@ -154,7 +149,6 @@ ParryBox::ParryBox(
 		std::shared_ptr<Ui::Show> show,
 		Settings settings,
 		QStringList messages,
-		QString position,
 		Actions actions)
 : QObject(box)
 , _box(box)
@@ -162,12 +156,14 @@ ParryBox::ParryBox(
 , _api(this)
 , _settings(std::move(settings))
 , _messages(std::move(messages))
-, _position(std::move(position))
 , _actions(std::move(actions)) {
 	_box->setWidth(st::boxWideWidth);
 	_box->setMaxHeight(st::boxMaxListHeight);
 	_box->setTitle(rpl::single(u"Парирование"_s));
 	_box->setCloseByOutsideClick(false);
+	for (auto index = 0; index < _messages.size(); ++index) {
+		_replyIndices.push_back(index);
+	}
 	if (ServerRoot(_settings.server).isEmpty() || !ValidToken(_settings.token)) {
 		connectPage();
 	} else {
@@ -187,9 +183,8 @@ void ParryBox::reset(const QString &status) {
 	_modelsButton = nullptr;
 	_editorRow = nullptr;
 	_positionField = nullptr;
-	_budgetField = nullptr;
-	_passesRow = nullptr;
-	_objections.clear();
+	_notesField = nullptr;
+	_repliesButton = nullptr;
 }
 
 void ParryBox::resetButtons() {
@@ -298,7 +293,8 @@ void ParryBox::load(Settings settings) {
 		const auto limits = result.data[u"limits"_s].toObject();
 		_serverMaxMessages = limits[u"maxReviewMessages"_s].toInt(_serverMaxMessages);
 		_serverReviewBytes = limits[u"reviewBytes"_s].toInt(_serverReviewBytes);
-		_inputBytes = limits[u"inputBytes"_s].toInt(_inputBytes);
+		_positionBytes = limits[u"telegramPositionBytes"_s].toInt(_positionBytes);
+		_notesBytes = limits[u"telegramNotesBytes"_s].toInt(_notesBytes);
 		_maxBudget = limits[u"maxBudgetUsd"_s].toDouble(_maxBudget);
 		const auto preferred = limits[u"defaultModel"_s].toString();
 		_selectedModels.clear();
@@ -312,12 +308,15 @@ void ParryBox::load(Settings settings) {
 			_selectedModels.push_back(_models.first().toObject()[u"id"_s].toString());
 		}
 		_editorModel = _selectedModels.isEmpty() ? QString() : _selectedModels.front();
-		reviewPage();
+		draftPage();
 	});
 }
 
 void ParryBox::reviewPage() {
 	reset(u"Сообщений для проверки: %1."_s.arg(_messages.size()));
+	rowButton(u"К ответу"_s, [=, this] {
+		QTimer::singleShot(0, this, [=, this] { draftPage(); });
+	});
 	if (_messages.size() > _serverMaxMessages
 		|| _messages.join(QString()).toUtf8().size() > _serverReviewBytes) {
 		_status->setText(u"Сервер принимает до %1 сообщений, всего до %2 КБ."_s
@@ -387,17 +386,6 @@ void ParryBox::reviewStart(double budget) {
 }
 
 void ParryBox::reviewResult(const QJsonObject &result) {
-	if (result[u"stage"_s].toString() == u"error") {
-		reset(result[u"note"_s].toString(u"Проверка прервалась."_s));
-		primary(u"К выбранным сообщениям"_s, [=, this] { reviewPage(); });
-		return;
-	}
-	_review = result;
-	if (_review[u"category"_s].toString() == u"none") {
-		reset(u"Нечего оспаривать. JEV не нашёл конкретного спорного тезиса."_s
-			+ ReportedCost(result, u"costUsd"_s));
-		return;
-	}
 	auto indices = QList<int>();
 	for (const auto &match : result[u"matches"_s].toArray()) {
 		const auto index = match.toObject()[u"index"_s].toInt(-1);
@@ -405,16 +393,27 @@ void ParryBox::reviewResult(const QJsonObject &result) {
 			indices.push_back(index);
 		}
 	}
-	if (!indices.isEmpty()) _actions.highlight(indices);
+	if (!indices.isEmpty()) {
+		_replyIndices = indices;
+		_actions.highlight(indices);
+	}
 	draftPage();
+	if (result[u"stage"_s].toString() == u"error") {
+		_status->setText(result[u"note"_s].toString(u"Проверка прервалась."_s));
+	} else if (indices.isEmpty()) {
+		_status->setText(u"JEV не нашёл конкретного спорного тезиса. Твоё выделение сохранено."_s
+			+ ReportedCost(result, u"costUsd"_s));
+	} else {
+		_status->setText(u"JEV отметил реплики для ответа."_s + ReportedCost(result, u"costUsd"_s));
+	}
 }
 
 void ParryBox::draftPage() {
-	const auto note = _review[u"note"_s].toString();
-	reset(u"JEV отметил реплики. Выбери, на какие ответить."_s
-		+ ReportedCost(_review, u"costUsd"_s));
-	if (!note.isEmpty()) label(note);
-	_positionField = field(_position, u"Что защищаю"_s, true);
+	reset(u"Короткий ответ на выбранные сообщения"_s);
+	_positionField = field(_position, u"Кого или какую позицию защищаешь?"_s);
+	_notesField = field(_notes, u"Почему? Добавь факты, если есть"_s, true);
+	_repliesButton = rowButton(u"Выбрать реплики"_s, [=, this] { chooseReplies(); });
+	syncReplies();
 	_modelsButton = rowButton(u"Выбрать модели"_s, [=, this] { chooseModels(); });
 	_editorRow = _page->add(object_ptr<Ui::SlideWrap<Ui::RoundButton>>(
 		_page,
@@ -422,29 +421,91 @@ void ParryBox::draftPage() {
 		st::boxRowPadding));
 	const auto editor = _editorRow->entity();
 	editor->setClickedCallback([=, this] { chooseEditor(editor); });
-	_budgetField = field(QString::number(_draftBudget), u"Бюджет ответа, USD"_s);
-	_passesRow = _page->add(object_ptr<Ui::SlideWrap<Ui::Checkbox>>(
-		_page,
-		object_ptr<Ui::Checkbox>(_page, u"Три прогона на модель"_s, _deep, st::defaultBoxCheckbox),
-		st::boxRowPadding));
-	auto used = _position.toUtf8().size();
-	for (const auto &entry : _review[u"matches"_s].toArray()) {
-		const auto match = entry.toObject();
-		const auto index = match[u"index"_s].toInt(-1);
-		if (index < 0 || index >= _messages.size()) continue;
-		const auto addition = _messages[index].toUtf8().size() + 2;
-		const auto selected = used + addition <= _inputBytes;
-		if (selected) used += addition;
-		const auto check = _page->add(object_ptr<Ui::Checkbox>(
-			_page,
-			Category(match[u"category"_s].toString()) + u" · "_s + Preview(_messages[index]),
-			selected,
-			st::defaultBoxCheckbox), st::boxRowPadding);
-		check->setAllowTextLines(3);
-		_objections.emplace_back(index, check);
-	}
 	syncModels();
-	primary(u"Оценить ответ"_s, [=, this] { quoteDraft(); });
+	rowButton(u"Бюджет и параметры"_s, [=, this] { draftOptions(); });
+	primary(u"Подготовить ответ"_s, [=, this] { quoteDraft(); });
+}
+
+void ParryBox::rememberDraft() {
+	_position = _positionField->getLastText().trimmed();
+	_notes = _notesField->getLastText().trimmed();
+}
+
+void ParryBox::syncReplies() {
+	_repliesButton->setText(rpl::single(u"Реплики для ответа: %1 из %2"_s
+		.arg(_replyIndices.size())
+		.arg(_messages.size())));
+}
+
+void ParryBox::chooseReplies() {
+	const auto guard = QPointer<ParryBox>(this);
+	_show->showBox(Box<Ui::GenericBox>([=](not_null<Ui::GenericBox*> box) {
+		if (!guard) return;
+		box->setTitle(rpl::single(u"На какие реплики ответить?"_s));
+		box->setWidth(st::boxWideWidth);
+		box->setMaxHeight(st::boxMaxListHeight);
+		const auto hint = box->addRow(object_ptr<Ui::FlatLabel>(
+			box, u"Сними галочки с реплик, которые нужны только для контекста."_s));
+		auto checks = std::vector<Ui::Checkbox*>();
+		checks.reserve(guard->_messages.size());
+		for (auto index = 0; index < guard->_messages.size(); ++index) {
+			const auto check = box->addRow(object_ptr<Ui::Checkbox>(
+				box, Preview(guard->_messages[index]),
+				guard->_replyIndices.contains(index), st::defaultBoxCheckbox));
+			check->setAllowTextLines(3);
+			checks.push_back(check);
+		}
+		box->addButton(rpl::single(u"Готово"_s), [=] {
+			auto selected = QList<int>();
+			for (auto index = 0; index < int(checks.size()); ++index) {
+				if (checks[index]->checked()) selected.push_back(index);
+			}
+			if (selected.isEmpty()) {
+				hint->setText(u"Отметь хотя бы одну реплику для ответа."_s);
+				return;
+			}
+			if (guard) {
+				guard->_replyIndices = std::move(selected);
+				guard->syncReplies();
+			}
+			box->closeBox();
+		});
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+	}));
+}
+
+void ParryBox::draftOptions() {
+	rememberDraft();
+	const auto guard = QPointer<ParryBox>(this);
+	_show->showBox(Box<Ui::GenericBox>([=](not_null<Ui::GenericBox*> box) {
+		if (!guard) return;
+		box->setTitle(rpl::single(u"Бюджет и параметры"_s));
+		const auto budget = box->addRow(object_ptr<Ui::InputField>(
+			box, st::defaultInputField, rpl::single(u"Бюджет ответа, USD"_s),
+			QString::number(guard->_draftBudget)));
+		auto passes = static_cast<Ui::Checkbox*>(nullptr);
+		if (guard->_selectedModels.size() > 1) {
+			passes = box->addRow(object_ptr<Ui::Checkbox>(
+				box, u"Три прогона на модель"_s, guard->_deep, st::defaultBoxCheckbox));
+		}
+		box->addButton(rpl::single(u"Сохранить"_s), [=] {
+			if (!guard) return;
+			auto valid = false;
+			const auto amount = budget->getLastText().trimmed().replace(u',', u'.').toDouble(&valid);
+			if (!valid || !std::isfinite(amount) || amount <= 0. || amount > guard->_maxBudget) {
+				budget->showError();
+				return;
+			}
+			guard->_draftBudget = amount;
+			if (passes) guard->_deep = passes->checked();
+			box->closeBox();
+		});
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+		box->addLeftButton(rpl::single(u"Разметить с JEV"_s), [=] {
+			box->closeBox();
+			if (guard) guard->reviewPage();
+		});
+	}));
 }
 
 void ParryBox::chooseModels() {
@@ -547,33 +608,38 @@ void ParryBox::syncModels() {
 		: (name.isEmpty() ? u"Выбрать модель"_s : name)));
 	_editorRow->entity()->setText(rpl::single(u"Редактор: %1"_s.arg(name)));
 	_editorRow->toggle(multi, anim::type::instant);
-	_passesRow->toggle(multi, anim::type::instant);
 }
 
 void ParryBox::quoteDraft() {
-	auto objections = QStringList();
-	for (const auto &[index, check] : _objections) {
-		if (check->checked()) objections.push_back(_messages[index]);
-	}
-	_position = _positionField->getLastText().trimmed();
-	const auto objection = objections.join(u"\n\n"_s);
-	auto valid = false;
-	const auto amount = _budgetField->getLastText().trimmed().replace(u',', u'.').toDouble(&valid);
-	if (_position.isEmpty() || objection.isEmpty() || !valid
-		|| !std::isfinite(amount) || amount <= 0. || amount > _maxBudget || _editorModel.isEmpty()) {
-		_status->setText(u"Укажи позицию, выбери реплики и модель, проверь бюджет."_s);
+	rememberDraft();
+	if (_position.isEmpty() || _position.toUtf8().size() > _positionBytes) {
+		_positionField->showError();
+		_status->setText(u"Коротко напиши, кого или какую позицию защищаешь."_s);
 		return;
 	}
-	if (_position.toUtf8().size() + objection.toUtf8().size() > _inputBytes) {
-		_status->setText(u"Позиция и реплики вместе должны занимать до %1 КБ. Сними лишние отметки."_s
-			.arg(_inputBytes / 1000));
+	if (_notes.toUtf8().size() > _notesBytes) {
+		_notesField->showError();
+		_status->setText(u"Сократи причины до самых важных фактов."_s);
 		return;
 	}
-	_draftBudget = amount;
-	_deep = _passesRow->entity()->checked();
+	if (_replyIndices.isEmpty() || _editorModel.isEmpty()) {
+		_status->setText(u"Выбери реплики для ответа и модель."_s);
+		return;
+	}
+	auto messages = QJsonArray();
+	for (auto index = 0; index < _messages.size(); ++index) {
+		messages.append(QJsonObject{
+			{ u"text"_s, _messages[index] },
+			{ u"reply_to"_s, _replyIndices.contains(index) },
+		});
+	}
+	const auto amount = _draftBudget;
 	auto request = QJsonObject{
 		{ u"position"_s, _position },
-		{ u"objection"_s, objection },
+		{ u"telegram"_s, QJsonObject{
+			{ u"notes"_s, _notes },
+			{ u"messages"_s, messages },
+		} },
 		{ u"mode"_s, u"economy"_s },
 		{ u"model"_s, _editorModel },
 		{ u"budgetUsd"_s, amount },
@@ -596,7 +662,7 @@ void ParryBox::quoteDraft() {
 			.arg(result.data[u"paidCalls"_s].toInt());
 		const auto guard = QPointer<ParryBox>(this);
 		_show->showBox(Box<Ui::GenericBox>([=](not_null<Ui::GenericBox*> box) {
-			box->setTitle(rpl::single(u"Собрать ответ"_s));
+			box->setTitle(rpl::single(u"Подготовить ответ"_s));
 			box->addRow(object_ptr<Ui::FlatLabel>(box, price));
 			box->addButton(rpl::single(u"Запустить"_s), [=] {
 				box->closeBox();
@@ -640,7 +706,7 @@ void ParryBox::poll(bool review, const QUuid &id, bool resume) {
 			if (result.status == 0) {
 				primary(u"Проверить состояние"_s, [=, this] { poll(review, id, true); });
 			} else if (result.status != 401) {
-				primary(u"Вернуться"_s, [=, this] { if (review) reviewPage(); else draftPage(); });
+				primary(u"Вернуться"_s, [=, this] { draftPage(); });
 			}
 			_elapsed.invalidate();
 			return;
@@ -753,15 +819,12 @@ void ShowDialog(
 		std::shared_ptr<Ui::Show> show,
 		Settings settings,
 		QStringList messages,
-		QString position,
 		Actions actions) {
 	show->showBox(Box<Ui::GenericBox>([=,
 			settings = std::move(settings),
 			messages = std::move(messages),
-			position = std::move(position),
 			actions = std::move(actions)](not_null<Ui::GenericBox*> box) mutable {
-		new ParryBox(box, show, std::move(settings), std::move(messages),
-			std::move(position), std::move(actions));
+		new ParryBox(box, show, std::move(settings), std::move(messages), std::move(actions));
 	}));
 }
 
