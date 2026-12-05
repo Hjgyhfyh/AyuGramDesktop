@@ -78,6 +78,15 @@ jobs:
           cl /nologo /Zs "%RUNNER_TEMP%\check-atl.cpp"
           if errorlevel 1 exit /b 1
 
+      - name: Restore prepared libraries
+        id: libraries
+        uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7
+        with:
+          path: |
+            Libraries/win64
+            ThirdParty
+          key: ayugram-win64-msvc1444-py310-cmake331-v1-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/qt_version.py') }}
+
       - name: Prepare Windows build dependencies
         shell: cmd
         working-directory: tdesktop
@@ -87,6 +96,16 @@ jobs:
           set PYTHONUNBUFFERED=1
           python Telegram\build\prepare\prepare.py qt6 silent
           if errorlevel 1 exit /b 1
+
+      - name: Cache prepared libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7
+        with:
+          path: |
+            Libraries/win64
+            ThirdParty
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
 
       - name: Build AyuGram
         shell: cmd
